@@ -20,7 +20,7 @@ Dossier* defiler_prochain(FileAttente* file);
 void afficher_attente(const FileAttente* file, ListePatients patients);
 int reclasser_priorite(FileAttente* file, int id_dossier, int nouv_prio);
 
-<<<<<<< HEAD
+
     /* Insertion en tete si la file est vide ou si la nouvelle priorite est strictement plus urgente (valeur plus petite) */
     if (file->tete == NULL || d->priorite < file->tete->dossier->priorite) {
         nouveau->suivant = file->tete;
