@@ -1,41 +1,26 @@
-#include "file_attente.h"
+#ifndef FILE_ATTENTE_H
+#define FILE_ATTENTE_H
 
-static Patient* trouver_patient_par_id(ListePatients* patients, int id_patient) {
-    if (patients == NULL) {
-        return NULL;
-    }
-    Patient* courant = patients->tete;
-    while (courant != NULL) {
-        if (courant->id_patient == id_patient) {
-            return courant;
-        }
-        courant = courant->suivant;
-    }
-    return NULL;
-}
+#include "dossier.h"
+#include "patient.h"
 
-static const char* libelle_priorite(int priorite) {
-    switch (priorite) {
-        case 1:  return "Urgence absolue (P1)";
-        case 2:  return "Urgence relative (P2)";
-        case 3:  return "Consultation simple (P3)";
-        default: return "Priorite inconnue";
-    }
-}
+typedef struct NoeudAttente {
+    Dossier* dossier;
+    struct NoeudAttente* suivant;
+} NoeudAttente;
 
-void enfiler_priorite(FileAttente* file, Dossier* d) {
-    if (file == NULL || d == NULL) {
-        return;
-    }
+typedef struct FileAttente {
+    NoeudAttente* tete;
+    int taille;
+} FileAttente;
 
-    ElementQueue* nouveau = (ElementQueue*)malloc(sizeof(ElementQueue));
-    if (nouveau == NULL) {
-        perror("Erreur d'allocation memoire pour ElementQueue");
-        return;
-    }
-    nouveau->dossier = d;
-    nouveau->suivant = NULL;
+void initialiser_file(FileAttente* file);
+void enfiler_priorite(FileAttente* file, Dossier* d);
+Dossier* defiler_prochain(FileAttente* file);
+void afficher_attente(const FileAttente* file, ListePatients patients);
+int reclasser_priorite(FileAttente* file, int id_dossier, int nouv_prio);
 
+<<<<<<< HEAD
     /* Insertion en tete si la file est vide ou si la nouvelle priorite est strictement plus urgente (valeur plus petite) */
     if (file->tete == NULL || d->priorite < file->tete->dossier->priorite) {
         nouveau->suivant = file->tete;
@@ -102,3 +87,5 @@ Dossier* defiler_prochain(FileAttente* file) {
 
     return d;
 }
+
+#endif
