@@ -63,8 +63,7 @@ void afficher_attente(FileAttente* file, ListePatients* patients) {
     ElementQueue* courant = file->tete;
     int position = 1;
 
-    while (courant != NULL) {
-        Dossier* d = courant->dossier;
+    while (courant != NULL) 
         if (d != NULL) {
             Patient* p = trouver_patient_par_id(patients, d->id_patient);
             if (p != NULL) {

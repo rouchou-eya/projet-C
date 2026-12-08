@@ -9,3 +9,4 @@ int compter_en_attente(FileAttente* file, int priorite_cible);
 void calculer_bilan(FileAttente* file, NoeudABR* racine);
 
 #endif
+cd
