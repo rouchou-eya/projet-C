@@ -23,12 +23,13 @@ static int dossier_existe_dans_file(const FileAttente* file, int id_dossier) {
     return 0;
 }
 
-static void liberer_abr(NoeudABR* racine) {
-    if (racine == NULL) return;
-    liberer_abr(racine->gauche);
-    liberer_abr(racine->droite);
-    free(racine->dossier);
-    free(racine);
+static int dossier_existe_dans_box(const Box boxes[], int nb_box, int id_dossier) {
+    for (int i = 0; i < nb_box; i++) {
+        if (boxes[i].occupe && boxes[i].dossier != NULL && boxes[i].dossier->id_dossier == id_dossier) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void liberer_memoire(ListePatients* patients, FileAttente* file, NoeudABR** abr, Box boxes[], int nb_box) {
@@ -98,7 +99,7 @@ int main(void) {
             if (scanf("%d", &id_dossier) != 1) { vider_buffer(); continue; }
             vider_buffer();
 
-            if (dossier_existe_dans_file(&file, id_dossier) || rechercher_abr(abr, id_dossier) != NULL) {
+            if (dossier_existe_dans_file(&file, id_dossier) || dossier_existe_dans_box(boxes, NB_BOX_MAX, id_dossier) || rechercher_abr(abr, id_dossier) != NULL) {
                 printf("Erreur : Un dossier avec l'ID %d existe deja.\n", id_dossier);
                 continue;
             }
@@ -163,7 +164,7 @@ int main(void) {
             }
         } else if (choix == 7) {
             printf("\n--- DOSSIERS DEJA TRAITES (ABR) ---\n");
-            filtrer_traites(abr, patients);
+            filtrer_traites(abr, &patients);
             printf("------------------------------------\n");
         } else if (choix == 8) {
             int id_d;
@@ -183,6 +184,18 @@ int main(void) {
         } else if (choix == 10) {
             sauvegarder_donnees(patients, &file, abr);
         } else if (choix == 0) {
+            /* Les dossiers encore en consultation retournent en file pour ne pas etre perdus. */
+            for (int i = 0; i < NB_BOX_MAX; i++) {
+                if (boxes[i].occupe && boxes[i].dossier != NULL) {
+                    Dossier* d = boxes[i].dossier;
+                    printf("Box %d : dossier #%d remis en file d'attente avant la sauvegarde.\n", boxes[i].num_box, d->id_dossier);
+                    d->num_box = -1;
+                    maj_etat_dossier(d, 0);
+                    enfiler_priorite(&file, d);
+                    boxes[i].occupe = 0;
+                    boxes[i].dossier = NULL;
+                }
+            }
             sauvegarder_donnees(patients, &file, abr);
             liberer_memoire(&patients, &file, &abr, boxes, NB_BOX_MAX);
             printf("Memoire liberee. Au revoir !\n");

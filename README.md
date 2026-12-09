@@ -17,8 +17,6 @@ Architecture du projet<img width="1818" height="975" alt="Screenshot 2026-12-08 
 
 ## Comment le projet est organisé
 
-![Architecture du projet](architecture.png)
-
 Pour que le programme soit clair et efficace, on a utilisé **3 structures de données** :
 1. **Une liste chaînée (`patient.h/.c`)** pour garder la liste des patients enregistrés et éviter de créer des doublons.
 2. **Une file de priorité (`file_attente.h/.c`)** pour faire passer les cas les plus graves en premier (`1 = Critique`, `2 = Urgent`, `3 = Standard`), tout en gardant l'ordre d'arrivée (FIFO) pour ceux qui ont la même priorité.
@@ -41,18 +39,35 @@ Pour que le programme soit clair et efficace, on a utilisé **3 structures de do
 
 ## Comment compiler et lancer le programme
 
-Ouvrir un terminal dans le dossier du projet et lancer :
+Ouvrir un terminal **à la racine du projet** (là où se trouve `main.c`) et lancer :
 
 ```bash
-gcc main.c patient.c dossier.c file_attente.c abr_dossiers.c box.c stats.c persistance.c -o urgences
+gcc -Wall -Wextra -Ipatient -Idossier -Ifile-attente -Iabr \
+    main.c patient/patient.c dossier/dossier.c file-attente/file_attente.c \
+    abr/abr_dossiers.c box.c stats.c persistance.c -o urgences
 ./urgences
 ```
 
-*(Sous Windows / PowerShell, lancer `./urgences.exe` à la place de `./urgences`.)*
+*(Sous Windows / PowerShell : mettre la commande `gcc` sur une seule ligne et lancer `./urgences.exe`.)*
+
+---
+
+## Persistance : nos choix
+
+* **Format CSV** (séparateur `;`) : lisible, modifiable dans un tableur ou un éditeur, et simple à lire/écrire avec `fgets` / `fprintf`.
+* **Deux fichiers**, un par entité : `data/patients.csv` (`id;nom;prenom;age`) et `data/dossiers.csv` (`id_dossier;id_patient;motif;priorite;etat;num_box`).
+* La file d'attente est sauvegardée **dans l'ordre de passage** : au rechargement, la priorité et l'ordre d'arrivée (FIFO) sont retrouvés.
+* Les dossiers traités (`etat = 2`) sont rechargés dans l'ABR ; les autres reviennent dans la file d'attente. Si on quitte alors qu'un box est occupé, son dossier est remis en file avant la sauvegarde.
+* Les lignes invalides et les doublons d'ID sont ignorés au chargement.
+
+## Modules complémentaires
+
+1. **Reclassement de priorité** (`reclasser_priorite`) : changer la priorité d'un dossier déjà en attente si l'état du patient évolue.
+2. **Gestion des box de consultation** (`box.h/.c`) : 3 box, affectation automatique du prochain patient, libération et archivage du dossier.
 
 ---
 
 ## Fichiers de test inclus
 On a ajouté deux petits fichiers pour pouvoir tester directement au démarrage sans tout retaper à la main :
-* `patients.csv` : quelques patients déjà enregistrés.
-* `dossiers.csv` : des dossiers en attente et d'autres déjà traités.
+* `data/patients.csv` : quelques patients déjà enregistrés.
+* `data/dossiers.csv` : des dossiers en attente et d'autres déjà traités.
