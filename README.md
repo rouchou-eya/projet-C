@@ -52,12 +52,35 @@ gcc -Wall -Wextra -Ipatient -Idossier -Ifile-attente -Iabr \
 
 ---
 
+## Menu de l'application
+
+| N° | Action | Module de l'énoncé |
+|----|--------|--------------------|
+| 1 | Enregistrer une arrivée (patient + dossier) | Gestion des patients et dossiers / Enregistrement des arrivées |
+| 2 | Afficher la file d'attente (par priorité) | Patients en attente selon les priorités |
+| 3 | Appeler le prochain patient (affectation à un box) | Appel et passage des patients |
+| 4 | Libérer un box (fin de consultation, dossier archivé) | Appel et passage |
+| 5 | Afficher l'état des box | Appel et passage |
+| 6 | Reclasser la priorité d'un dossier en attente | Module complémentaire 1 |
+| 7 | Consulter les dossiers déjà traités (ABR, triés par ID) | Consultation des dossiers traités |
+| 8 | Rechercher un dossier traité par ID | Consultation des dossiers traités |
+| 9 | Statistiques du service | Production de statistiques |
+| 10 | Sauvegarder les données | Persistance |
+| 11 | Suivre l'état d'un dossier (en attente / en cours / traité) | Suivi de l'état des dossiers |
+| 12 | Afficher / rechercher les patients | Gestion des patients |
+| 0 | Sauvegarder et quitter | |
+
+**Contrôles de fiabilité :** toutes les saisies sont validées (entiers bornés, champs non vides, priorité 1 à 3, âge 0 à 130) ; les doublons d'ID de dossier sont refusés ; un patient ne peut pas avoir deux dossiers actifs en même temps ; les allocations et les fichiers sont vérifiés, et toute la mémoire est libérée à la sortie.
+
+---
+
 ## Persistance : nos choix
 
 * **Format CSV** (séparateur `;`) : lisible, modifiable dans un tableur ou un éditeur, et simple à lire/écrire avec `fgets` / `fprintf`.
 * **Deux fichiers**, un par entité : `data/patients.csv` (`id;nom;prenom;age`) et `data/dossiers.csv` (`id_dossier;id_patient;motif;priorite;etat;num_box`).
 * La file d'attente est sauvegardée **dans l'ordre de passage** : au rechargement, la priorité et l'ordre d'arrivée (FIFO) sont retrouvés.
-* Les dossiers traités (`etat = 2`) sont rechargés dans l'ABR ; les autres reviennent dans la file d'attente. Si on quitte alors qu'un box est occupé, son dossier est remis en file avant la sauvegarde.
+* **Sauvegarde automatique** après chaque modification (nouvelle arrivée, appel d'un patient, libération d'un box, changement de priorité), en plus de l'option 10 et de la sortie par `0` : fermer le terminal ne fait rien perdre.
+* Les dossiers traités (`etat = 2`) sont rechargés dans l'ABR ; les dossiers en attente ou en consultation (`etat = 0` ou `1`) reviennent dans la file d'attente.
 * Les lignes invalides et les doublons d'ID sont ignorés au chargement.
 
 ## Modules complémentaires

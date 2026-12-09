@@ -3,6 +3,42 @@
 #include <string.h>
 #include "dossier.h"
 
+/* Lit une ligne complete (espaces autorises). Vide le reste de la ligne si elle est trop longue.
+   Retourne 0 en cas de fin de saisie (EOF). */
+static int lire_ligne(char* dest, size_t taille) {
+    if (fgets(dest, (int)taille, stdin) == NULL) {
+        dest[0] = '\0';
+        return 0;
+    }
+    if (strchr(dest, '\n') == NULL) {
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF);
+    }
+    dest[strcspn(dest, "\r\n")] = '\0';
+    return 1;
+}
+
+static void lire_texte_non_vide(const char* invite, char* dest, size_t taille) {
+    for (;;) {
+        printf("%s", invite);
+        if (!lire_ligne(dest, taille)) return;
+        if (dest[0] != '\0') return;
+        printf("Ce champ ne peut pas etre vide.\n");
+    }
+}
+
+static int lire_age_valide(void) {
+    char tampon[32];
+    int age;
+    char reste;
+    for (;;) {
+        printf("Entrez l'age (0-130) : ");
+        if (!lire_ligne(tampon, sizeof(tampon))) return 0;
+        if (sscanf(tampon, "%d %c", &age, &reste) == 1 && age >= 0 && age <= 130) return age;
+        printf("Age invalide.\n");
+    }
+}
+
 void lier_patient(Dossier* d, int id_patient) {
     if (d != NULL) {
         d->id_patient = id_patient;
@@ -17,16 +53,11 @@ Dossier* creer_ou_charger_dossier(ListePatients* liste_patients, int id_dossier,
     if (p == NULL) {
         char nom[50];
         char prenom[50];
-        int age = 0;
 
-        printf("Nouveau patient (ID %d). Entrez le nom : ", id_patient);
-        scanf("%49s", nom);
-
-        printf("Entrez le prenom : ");
-        scanf("%49s", prenom);
-
-        printf("Entrez l'age : ");
-        scanf("%d", &age);
+        printf("Nouveau patient (ID %d).\n", id_patient);
+        lire_texte_non_vide("Entrez le nom : ", nom, sizeof(nom));
+        lire_texte_non_vide("Entrez le prenom : ", prenom, sizeof(prenom));
+        int age = lire_age_valide();
 
         p = creer_patient(id_patient, nom, prenom, age);
         if (p == NULL) return NULL;
