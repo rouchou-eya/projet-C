@@ -1,13 +1,14 @@
 #ifndef PATIENT_H
 #define PATIENT_H
 
-typedef struct Patient {
+typedef struct s_patient {
     int id_patient;
     char nom[50];
     char prenom[50];
     int age;
-    struct Patient* suivant;
+    struct s_patient* suivant;
 } Patient;
+
 
 typedef Patient* ListePatients;
 
