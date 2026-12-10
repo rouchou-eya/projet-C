@@ -1,4 +1,7 @@
 *.exe
 *.o
 urgences_final
+web/liburgences.so
+web/liburgences.dll
+__pycache__/
 .vscode/

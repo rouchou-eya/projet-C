@@ -8,6 +8,7 @@
 #include "box.h"
 #include "stats.h"
 #include "persistance.h"
+#include "ui.h"
 
 static void vider_buffer(void) {
     int c;
@@ -143,22 +144,23 @@ static void enregistrer_arrivee(ListePatients* patients, FileAttente* file, Noeu
     int id_dossier, id_patient, priorite;
     char motif[100];
 
+    ui_titre_section("ENREGISTRER UNE ARRIVEE");
     if (!lire_entier_borne("ID du dossier : ", 1, 999999, &id_dossier)) return;
     if (trouver_dossier(file, boxes, nb_box, *abr, id_dossier) != NULL) {
-        printf("Erreur : Un dossier avec l'ID %d existe deja.\n", id_dossier);
+        ui_msg_erreur("Un dossier avec cet ID existe deja.");
         return;
     }
 
     if (!lire_entier_borne("ID du patient : ", 1, 999999, &id_patient)) return;
     if (patient_a_dossier_actif(file, boxes, nb_box, id_patient)) {
-        printf("Erreur : le patient %d a deja un dossier en attente ou en consultation.\n", id_patient);
+        ui_msg_erreur("Ce patient a deja un dossier en attente ou en consultation.");
         return;
     }
 
     do {
         printf("Motif d'admission : ");
         if (!lire_ligne(motif, sizeof(motif))) return;
-        if (motif[0] == '\0') printf("Le motif ne peut pas etre vide.\n");
+        if (motif[0] == '\0') ui_msg_erreur("Le motif ne peut pas etre vide.");
     } while (motif[0] == '\0');
 
     if (!lire_entier_borne("Priorite (1 = Critique, 2 = Urgent, 3 = Standard) : ", 1, 3, &priorite)) return;
@@ -168,16 +170,18 @@ static void enregistrer_arrivee(ListePatients* patients, FileAttente* file, Noeu
         enfiler_priorite(file, d);
         printf("Dossier #%d ajoute en file d'attente.\n", d->id_dossier);
         sauvegarder_tout(*patients, file, *abr, boxes, nb_box);
+        ui_msg_succes("Arrivee enregistree et sauvegardee.");
     }
 }
 
 static void suivre_dossier(const FileAttente* file, const Box boxes[], int nb_box, NoeudABR* abr, ListePatients patients) {
     int id;
+    ui_titre_section("SUIVI D'UN DOSSIER");
     if (!lire_entier_borne("ID du dossier a suivre : ", 1, 999999, &id)) return;
 
     Dossier* d = trouver_dossier(file, boxes, nb_box, abr, id);
     if (d == NULL) {
-        printf("Dossier #%d introuvable.\n", id);
+        ui_msg_erreur("Dossier introuvable.");
         return;
     }
 
@@ -189,7 +193,8 @@ static void suivre_dossier(const FileAttente* file, const Box boxes[], int nb_bo
         printf("Patient  : ID %d\n", d->id_patient);
     }
     printf("Motif    : %s\n", d->motif);
-    printf("Priorite : %s\n", libelle_priorite_main(d->priorite));
+    printf("Priorite : %s%s%s\n",
+           ui_couleur_priorite(d->priorite), libelle_priorite_main(d->priorite), ui_reset_couleur());
     printf("Etat     : %s\n", libelle_etat(lire_etat(d)));
 
     if (d->etat == 1 && d->num_box > 0) {
@@ -204,6 +209,7 @@ static void suivre_dossier(const FileAttente* file, const Box boxes[], int nb_bo
 
 static void afficher_patients(ListePatients patients) {
     int id;
+    ui_titre_section("PATIENTS ENREGISTRES");
     if (!lire_entier_borne("ID du patient (0 = afficher tous) : ", 0, 999999, &id)) return;
 
     if (id != 0) {
@@ -211,17 +217,7 @@ static void afficher_patients(ListePatients patients) {
         return;
     }
 
-    printf("\n--- PATIENTS ENREGISTRES ---\n");
-    int total = 0;
-    for (const Patient* p = patients; p != NULL; p = p->suivant) {
-        afficher_patient(p);
-        total++;
-    }
-    if (total == 0) {
-        printf("Aucun patient enregistre.\n");
-    } else {
-        printf("Total : %d patient(s).\n", total);
-    }
+    ui_afficher_liste_patients(patients);
 }
 
 int main(void) {
@@ -230,46 +226,42 @@ int main(void) {
     NoeudABR* abr = NULL;
     Box boxes[NB_BOX_MAX];
 
+    ui_init();
     initialiser_file(&file);
     initialiser_box(boxes, NB_BOX_MAX);
     charger_donnees(&patients, &file, &abr);
 
     int choix = -1;
     while (choix != 0) {
-        printf("\n========= GESTION DES URGENCES =========\n");
-        printf("1. Enregistrer une arrivee (Patient + Dossier)\n");
-        printf("2. Afficher la file d'attente\n");
-        printf("3. Appeler le prochain patient (Affecter un box)\n");
-        printf("4. Liberer un box (Terminer consultation)\n");
-        printf("5. Afficher l'etat des box\n");
-        printf("6. Reclasser la priorite d'un dossier en attente\n");
-        printf("7. Consulter les dossiers deja traites\n");
-        printf("8. Rechercher un dossier traite par ID\n");
-        printf("9. Afficher les statistiques du service\n");
-        printf("10. Sauvegarder les donnees\n");
-        printf("11. Suivre l'etat d'un dossier (par ID)\n");
-        printf("12. Afficher / rechercher les patients\n");
-        printf("0. Sauvegarder et quitter\n");
-        printf("Votre choix : ");
+        ui_effacer_ecran();
+        ui_afficher_banniere();
+        ui_afficher_tableau_bord(&file, boxes, NB_BOX_MAX, abr);
+        ui_afficher_menu();
+        ui_invite_choix();
 
-        int lu = scanf("%d", &choix);
-        if (lu == EOF) {
+        char tampon[64];
+        if (!lire_ligne(tampon, sizeof(tampon))) {
             choix = 0; /* fin de saisie (Ctrl+Z / Ctrl+D) : on quitte proprement */
-        } else if (lu != 1) {
-            vider_buffer();
-            printf("Saisie invalide. Entrez un nombre.\n");
-            continue;
         } else {
-            vider_buffer();
+            char reste;
+            if (sscanf(tampon, "%d %c", &choix, &reste) != 1) {
+                ui_msg_erreur("Saisie invalide. Entrez un nombre entre 0 et 12.");
+                ui_pause();
+                continue;
+            }
         }
 
         if (choix == 1) {
             enregistrer_arrivee(&patients, &file, &abr, boxes, NB_BOX_MAX);
+            ui_pause();
         } else if (choix == 2) {
-            afficher_attente(&file, patients);
+            ui_afficher_attente(&file, patients);
+            ui_pause();
         } else if (choix == 3) {
+            ui_titre_section("APPEL DU PROCHAIN PATIENT");
             if (file.tete == NULL) {
-                printf("Aucun patient en attente.\n");
+                ui_msg_info("Aucun patient en attente.");
+                ui_pause();
                 continue;
             }
             int box_libre = -1;
@@ -277,63 +269,80 @@ int main(void) {
                 if (boxes[i].occupe == 0) { box_libre = i; break; }
             }
             if (box_libre == -1) {
-                printf("Tous les box sont occupes. Liberez un box avant d'appeler.\n");
+                ui_msg_erreur("Tous les box sont occupes. Liberez un box avant d'appeler.");
+                ui_pause();
                 continue;
             }
             Dossier* prochain = defiler_prochain(&file);
             int num = affecter_box(boxes, NB_BOX_MAX, prochain);
             printf("Appel du Dossier #%d -> Oriente vers le Box %d.\n", prochain->id_dossier, num);
             sauvegarder_tout(patients, &file, abr, boxes, NB_BOX_MAX);
+            ui_msg_succes("Patient installe en box.");
+            ui_pause();
         } else if (choix == 4) {
             int num_box;
             char invite[64];
-            afficher_box(boxes, NB_BOX_MAX);
+            ui_afficher_box(boxes, NB_BOX_MAX, patients);
             snprintf(invite, sizeof(invite), "Numero du box a liberer (1-%d) : ", NB_BOX_MAX);
             if (lire_entier_borne(invite, 1, NB_BOX_MAX, &num_box)) {
                 liberer_box(boxes, NB_BOX_MAX, num_box, &abr);
                 sauvegarder_tout(patients, &file, abr, boxes, NB_BOX_MAX);
             }
+            ui_pause();
         } else if (choix == 5) {
-            afficher_box(boxes, NB_BOX_MAX);
+            ui_afficher_box(boxes, NB_BOX_MAX, patients);
+            ui_pause();
         } else if (choix == 6) {
             int id_d, nouv_p;
+            ui_titre_section("RECLASSER LA PRIORITE");
             if (!lire_entier_borne("ID du dossier en attente : ", 1, 999999, &id_d)) continue;
             if (!lire_entier_borne("Nouvelle priorite (1, 2 ou 3) : ", 1, 3, &nouv_p)) continue;
 
             if (reclasser_priorite(&file, id_d, nouv_p)) {
-                printf("Priorite du dossier #%d mise a jour.\n", id_d);
+                ui_msg_succes("Priorite mise a jour.");
                 sauvegarder_tout(patients, &file, abr, boxes, NB_BOX_MAX);
             } else {
-                printf("Dossier #%d introuvable en file d'attente (seuls les dossiers en attente peuvent etre reclasses).\n", id_d);
+                ui_msg_erreur("Dossier introuvable en file d'attente (seuls les dossiers en attente peuvent etre reclasses).");
             }
+            ui_pause();
         } else if (choix == 7) {
-            printf("\n--- DOSSIERS DEJA TRAITES (ABR) ---\n");
+            ui_titre_section("DOSSIERS DEJA TRAITES (ABR)");
             filtrer_traites(abr, &patients);
-            printf("------------------------------------\n");
+            ui_pause();
         } else if (choix == 8) {
             int id_d;
+            ui_titre_section("RECHERCHE DOSSIER TRAITE (ABR)");
             if (!lire_entier_borne("ID du dossier a rechercher : ", 1, 999999, &id_d)) continue;
             Dossier* d = rechercher_abr(abr, id_d);
             if (d != NULL) {
                 printf("Trouve : Dossier #%d | Patient ID %d | Prio %d | Motif: %s\n",
                        d->id_dossier, d->id_patient, d->priorite, d->motif);
             } else {
-                printf("Dossier #%d non trouve dans les archives (utilisez l'option 11 pour suivre un dossier en cours).\n", id_d);
+                ui_msg_info("Dossier non trouve dans les archives (utilisez l'option 11 pour un dossier actif).");
             }
+            ui_pause();
         } else if (choix == 9) {
+            ui_titre_section("STATISTIQUES DU SERVICE");
             int en_consultation = 0;
             for (int i = 0; i < NB_BOX_MAX; i++) {
                 if (boxes[i].occupe && boxes[i].dossier != NULL) en_consultation++;
             }
             calculer_bilan(&file, abr);
             printf("Dossiers en cours de consultation (box) : %d\n", en_consultation);
+            ui_pause();
         } else if (choix == 10) {
+            ui_titre_section("SAUVEGARDE DES DONNEES");
             sauvegarder_tout(patients, &file, abr, boxes, NB_BOX_MAX);
+            ui_msg_succes("Donnees sauvegardees.");
+            ui_pause();
         } else if (choix == 11) {
             suivre_dossier(&file, boxes, NB_BOX_MAX, abr, patients);
+            ui_pause();
         } else if (choix == 12) {
             afficher_patients(patients);
+            ui_pause();
         } else if (choix == 0) {
+            ui_titre_section("FERMETURE DU PROGRAMME");
             /* Les dossiers encore en consultation retournent en file pour ne pas etre perdus. */
             for (int i = 0; i < NB_BOX_MAX; i++) {
                 if (boxes[i].occupe && boxes[i].dossier != NULL) {
@@ -348,9 +357,10 @@ int main(void) {
             }
             sauvegarder_donnees(patients, &file, abr);
             liberer_memoire(&patients, &file, &abr, boxes, NB_BOX_MAX);
-            printf("Memoire liberee. Au revoir !\n");
+            ui_msg_succes("Memoire liberee. Au revoir !");
         } else {
-            printf("Choix inconnu.\n");
+            ui_msg_erreur("Choix inconnu (entrez un nombre entre 0 et 12).");
+            ui_pause();
         }
     }
 

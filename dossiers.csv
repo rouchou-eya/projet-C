@@ -1,4 +1,5 @@
-1001;101;Douleur thoracique aigue;1;0;-1
+1001;101;Douleur thoracique aigue;1;1;1
+1007;107;covid_19;1;0;-1
 1002;102;Fracture poignet droit;2;0;-1
 1004;104;Fievre persistante;3;0;-1
 1006;106;Migraine chronique;3;0;-1
