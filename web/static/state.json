@@ -1,0 +1,87 @@
+{
+  "boxes": [
+    {
+      "num_box": 1,
+      "occupe": true,
+      "dossier": {
+        "id_dossier": 1001,
+        "id_patient": 101,
+        "prenom": "Sami",
+        "nom": "Ben Ali",
+        "age": 34,
+        "motif": "Douleur thoracique aiguë",
+        "priorite": 1
+      }
+    },
+    {
+      "num_box": 2,
+      "occupe": false,
+      "dossier": null
+    },
+    {
+      "num_box": 3,
+      "occupe": false,
+      "dossier": null
+    }
+  ],
+  "attente": [
+    {
+      "rang": 1,
+      "id_dossier": 1002,
+      "id_patient": 102,
+      "prenom": "Amira",
+      "nom": "Trabelsi",
+      "age": 27,
+      "motif": "Fièvre élevée et détresse respiratoire",
+      "priorite": 1
+    },
+    {
+      "rang": 2,
+      "id_dossier": 1003,
+      "id_patient": 103,
+      "prenom": "Youssef",
+      "nom": "Mansouri",
+      "age": 45,
+      "motif": "Fracture ouverte avant-bras",
+      "priorite": 2
+    },
+    {
+      "rang": 3,
+      "id_dossier": 1004,
+      "id_patient": 104,
+      "prenom": "Nour",
+      "nom": "Gharbi",
+      "age": 19,
+      "motif": "Entorse cheville",
+      "priorite": 3
+    }
+  ],
+  "traites": [
+    {
+      "id_dossier": 999,
+      "id_patient": 105,
+      "prenom": "Karim",
+      "nom": "Mejri",
+      "age": 52,
+      "motif": "Crise d'hypertension",
+      "priorite": 2
+    },
+    {
+      "id_dossier": 998,
+      "id_patient": 106,
+      "prenom": "Leila",
+      "nom": "Khelifi",
+      "age": 29,
+      "motif": "Brûlure grave main",
+      "priorite": 1
+    }
+  ],
+  "patients": [
+    { "id_patient": 101, "prenom": "Sami", "nom": "Ben Ali", "age": 34, "actif": true },
+    { "id_patient": 102, "prenom": "Amira", "nom": "Trabelsi", "age": 27, "actif": true },
+    { "id_patient": 103, "prenom": "Youssef", "nom": "Mansouri", "age": 45, "actif": true },
+    { "id_patient": 104, "prenom": "Nour", "nom": "Gharbi", "age": 19, "actif": true },
+    { "id_patient": 105, "prenom": "Karim", "nom": "Mejri", "age": 52, "actif": false },
+    { "id_patient": 106, "prenom": "Leila", "nom": "Khelifi", "age": 29, "actif": false }
+  ]
+}

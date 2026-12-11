@@ -1,3 +1,5 @@
+const STORAGE_KEY = "urgencesos_state_v1";
+
 let currentState = null;
 let activeView = "overview";
 let queuePrioFilter = "all";
@@ -20,6 +22,18 @@ const VIEW_META = {
         subtitle: "Consultation des patients enregistrés et admission rapide",
     },
 };
+
+function normText(str) {
+    return (str || "")
+        .toLowerCase()
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim();
+}
+
+function prioLabel(p) {
+    return { 1: "Critique (P1)", 2: "Urgent (P2)", 3: "Standard (P3)" }[p] || "Standard (P3)";
+}
 
 function esc(str) {
     const div = document.createElement("div");
@@ -53,26 +67,85 @@ function showToast(message, isOk = true) {
     setTimeout(() => toast.remove(), 3500);
 }
 
-async function apiRequest(url, options = {}) {
-    const res = await fetch(url, {
-        headers: { "Content-Type": "application/json" },
-        ...options,
+function recomputeState(state) {
+    state.boxes = Array.isArray(state.boxes) ? state.boxes : [];
+    state.attente = Array.isArray(state.attente) ? state.attente : [];
+    state.traites = Array.isArray(state.traites) ? state.traites : [];
+    state.patients = Array.isArray(state.patients) ? state.patients : [];
+
+    state.attente.sort((a, b) => a.priorite - b.priorite || a.id_dossier - b.id_dossier);
+    state.attente.forEach((d, idx) => {
+        d.rang = idx + 1;
     });
-    const data = await res.json();
-    if (!res.ok || data.ok === false) {
-        throw new Error(data.message || "Erreur serveur");
-    }
-    return data;
+
+    const p1 = state.attente.filter((d) => d.priorite === 1).length;
+    const p2 = state.attente.filter((d) => d.priorite === 2).length;
+    const p3 = state.attente.filter((d) => d.priorite === 3).length;
+    const enConsult = state.boxes.filter((b) => b.occupe && b.dossier).length;
+    const traitesP1 = state.traites.filter((d) => d.priorite === 1).length;
+    const traitesP2 = state.traites.filter((d) => d.priorite === 2).length;
+    const traitesP3 = state.traites.filter((d) => d.priorite === 3).length;
+
+    const activeIds = new Set([
+        ...state.attente.map((d) => d.id_patient),
+        ...state.boxes.filter((b) => b.occupe && b.dossier).map((b) => b.dossier.id_patient),
+    ]);
+    state.patients.forEach((p) => {
+        p.actif = activeIds.has(p.id_patient);
+    });
+
+    state.stats = {
+        attente: state.attente.length,
+        p1,
+        p2,
+        p3,
+        en_consultation: enConsult,
+        traites: state.traites.length,
+        traites_p1: traitesP1,
+        traites_p2: traitesP2,
+        traites_p3: traitesP3,
+        total: state.attente.length + enConsult + state.traites.length,
+    };
 }
 
-async function loadState() {
+function persistState() {
+    recomputeState(currentState);
     try {
-        const state = await fetch("/api/state").then((r) => r.json());
-        currentState = state;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(currentState));
+    } catch (_) {
+        // Ignore storage restrictions
+    }
+}
+
+async function fetchSeedState() {
+    const res = await fetch("./state.json", { cache: "no-store" });
+    if (!res.ok) {
+        throw new Error("Impossible de charger ./state.json");
+    }
+    return res.json();
+}
+
+async function loadState(forceSeed = false) {
+    try {
+        if (!currentState || forceSeed) {
+            if (!forceSeed) {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    currentState = JSON.parse(saved);
+                }
+            }
+            if (!currentState || forceSeed) {
+                currentState = await fetchSeedState();
+                if (forceSeed) {
+                    localStorage.removeItem(STORAGE_KEY);
+                }
+            }
+        }
+        recomputeState(currentState);
         document.getElementById("last-sync").textContent = new Date().toLocaleTimeString("fr-FR");
-        renderState(state);
+        renderState(currentState);
     } catch (err) {
-        showToast("Impossible de charger l'état depuis le moteur C.", false);
+        showToast(err.message || "Erreur de chargement de l'état.", false);
     }
 }
 
@@ -87,37 +160,16 @@ function switchView(view) {
     document.getElementById("page-subtitle").textContent = meta.subtitle;
 
     const show = (id, visible) => document.getElementById(id).classList.toggle("hidden", !visible);
-    if (view === "overview") {
-        show("section-kpis", true);
-        show("section-boxes", true);
-        show("section-queue", true);
-        show("section-archives", false);
-        show("section-patients", false);
-    } else if (view === "queue") {
-        show("section-kpis", false);
-        show("section-boxes", false);
-        show("section-queue", true);
-        show("section-archives", false);
-        show("section-patients", false);
-    } else if (view === "archives") {
-        show("section-kpis", false);
-        show("section-boxes", false);
-        show("section-queue", false);
-        show("section-archives", true);
-        show("section-patients", false);
-    } else if (view === "patients") {
-        show("section-kpis", false);
-        show("section-boxes", false);
-        show("section-queue", false);
-        show("section-archives", false);
-        show("section-patients", true);
-    }
+    show("section-kpis", view === "overview");
+    show("section-boxes", view === "overview");
+    show("section-queue", view === "overview" || view === "queue");
+    show("section-archives", view === "archives");
+    show("section-patients", view === "patients");
 }
 
 function renderState(state) {
     const { stats, boxes, attente, traites, patients } = state;
 
-    // KPIs & proportions
     document.getElementById("kpi-attente").textContent = stats.attente;
     document.getElementById("kpi-p1").textContent = stats.p1;
     document.getElementById("kpi-p2").textContent = stats.p2;
@@ -140,19 +192,14 @@ function renderState(state) {
     document.getElementById("kpi-patients").textContent = patients.length;
     document.getElementById("kpi-total").textContent = stats.total;
 
-    // Sidebar badges
     document.getElementById("nav-count-queue").textContent = attente.length;
     document.getElementById("nav-count-abr").textContent = traites.length;
     document.getElementById("nav-count-patients").textContent = patients.length;
     document.getElementById("abr-summary").textContent = `${traites.length} dossier(s)`;
 
-    // Call next button state
-    const callBtn = document.getElementById("btn-call-next");
-    callBtn.disabled = attente.length === 0 || libres === 0;
+    document.getElementById("btn-call-next").disabled = attente.length === 0 || libres === 0;
 
-    // Boxes
-    const boxesGrid = document.getElementById("boxes-grid");
-    boxesGrid.innerHTML = boxes
+    document.getElementById("boxes-grid").innerHTML = boxes
         .map((b) => {
             if (b.occupe && b.dossier) {
                 const d = b.dossier;
@@ -195,16 +242,16 @@ function renderState(state) {
 
 function renderQueueTable() {
     if (!currentState) return;
-    const query = document.getElementById("search-queue-input").value.trim().toLowerCase();
+    const query = normText(document.getElementById("search-queue-input").value);
     const filtered = currentState.attente.filter((d) => {
         if (queuePrioFilter !== "all" && String(d.priorite) !== queuePrioFilter) return false;
         if (!query) return true;
         return (
             String(d.id_dossier).includes(query) ||
             String(d.id_patient).includes(query) ||
-            d.nom.toLowerCase().includes(query) ||
-            d.prenom.toLowerCase().includes(query) ||
-            d.motif.toLowerCase().includes(query)
+            normText(d.nom).includes(query) ||
+            normText(d.prenom).includes(query) ||
+            normText(d.motif).includes(query)
         );
     });
 
@@ -269,13 +316,13 @@ function renderAbrTable() {
 
 function renderPatientsTable() {
     if (!currentState) return;
-    const query = document.getElementById("search-patient-input").value.trim().toLowerCase();
+    const query = normText(document.getElementById("search-patient-input").value);
     const filtered = currentState.patients.filter((p) => {
         if (!query) return true;
         return (
             String(p.id_patient).includes(query) ||
-            p.nom.toLowerCase().includes(query) ||
-            p.prenom.toLowerCase().includes(query)
+            normText(p.nom).includes(query) ||
+            normText(p.prenom).includes(query)
         );
     });
 
@@ -313,37 +360,63 @@ function renderPatientsTable() {
         .join("");
 }
 
-async function appelerProchain() {
-    try {
-        const res = await apiRequest("/api/appeler", { method: "POST" });
-        showToast(res.message, true);
-        await loadState();
-    } catch (err) {
-        showToast(err.message, false);
+function runAppelerProchain() {
+    if (!currentState.attente.length) {
+        return { ok: false, message: "La file d'attente est vide." };
     }
+    const box = currentState.boxes.find((b) => !b.occupe);
+    if (!box) {
+        return { ok: false, message: "Aucun box disponible." };
+    }
+    const next = currentState.attente.shift();
+    box.occupe = true;
+    box.dossier = { ...next };
+    persistState();
+    return {
+        ok: true,
+        message: `Dossier #${next.id_dossier} (${next.prenom} ${next.nom}) affecté au Box ${box.num_box}.`,
+    };
+}
+
+function runLibererBox(numBox) {
+    const box = currentState.boxes.find((b) => b.num_box === numBox);
+    if (!box || !box.occupe || !box.dossier) {
+        return { ok: false, message: `Box ${numBox} déjà libre ou inexistant.` };
+    }
+    const done = box.dossier;
+    currentState.traites.unshift(done);
+    box.occupe = false;
+    box.dossier = null;
+    persistState();
+    return { ok: true, message: `Box ${numBox} libéré · Dossier #${done.id_dossier} archivé.` };
+}
+
+function runReclasser(idDossier, priorite) {
+    const item = currentState.attente.find((d) => d.id_dossier === idDossier);
+    if (!item) {
+        return { ok: false, message: `Dossier #${idDossier} introuvable en file d'attente.` };
+    }
+    item.priorite = priorite;
+    persistState();
+    return { ok: true, message: `Dossier #${idDossier} reclassé en P${priorite}.` };
+}
+
+async function appelerProchain() {
+    const res = runAppelerProchain();
+    showToast(res.message, res.ok);
+    if (res.ok) await loadState();
 }
 
 async function libererBox(numBox) {
-    try {
-        const res = await apiRequest(`/api/box/${numBox}/liberer`, { method: "POST" });
-        showToast(res.message, true);
-        await loadState();
-    } catch (err) {
-        showToast(err.message, false);
-    }
+    const res = runLibererBox(numBox);
+    showToast(res.message, res.ok);
+    if (res.ok) await loadState();
 }
 
 async function reclasser(idDossier, priorite) {
-    try {
-        const res = await apiRequest("/api/reclasser", {
-            method: "POST",
-            body: JSON.stringify({ id_dossier: idDossier, priorite }),
-        });
-        showToast(res.message, true);
-        await loadState();
-    } catch (err) {
-        showToast(err.message, false);
-    }
+    const res = runReclasser(idDossier, priorite);
+    showToast(res.message, res.ok);
+    if (res.ok) await loadState();
 }
 
 function trackDossier() {
@@ -420,7 +493,17 @@ function admitExistingPatient(idPatient) {
     openModal(idPatient);
 }
 
-// Navigation & Events
+function exportJsonSnapshot() {
+    persistState();
+    const blob = new Blob([JSON.stringify(currentState, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "urgences-state.json";
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
 document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
 });
@@ -435,17 +518,13 @@ document.querySelectorAll(".pill-btn").forEach((btn) => {
 });
 
 document.getElementById("btn-refresh").addEventListener("click", async () => {
-    await loadState();
-    showToast("État actualisé depuis le moteur C.", true);
+    await loadState(true);
+    showToast("État réinitialisé depuis state.json.", true);
 });
 document.getElementById("btn-call-next").addEventListener("click", appelerProchain);
-document.getElementById("btn-save").addEventListener("click", async () => {
-    try {
-        const res = await apiRequest("/api/sauvegarder", { method: "POST" });
-        showToast(res.message, true);
-    } catch (err) {
-        showToast(err.message, false);
-    }
+document.getElementById("btn-save").addEventListener("click", () => {
+    exportJsonSnapshot();
+    showToast("Sauvegarde locale mise à jour et exportée en JSON.", true);
 });
 
 document.getElementById("btn-new-arrival").addEventListener("click", () => openModal());
@@ -464,34 +543,50 @@ document.addEventListener("keydown", (e) => {
 
 document.getElementById("form-arrival").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const payload = {
-        id_dossier: parseInt(document.getElementById("f-id-dossier").value, 10),
-        id_patient: parseInt(document.getElementById("f-id-patient").value, 10),
-        nom: document.getElementById("f-nom").value,
-        prenom: document.getElementById("f-prenom").value,
-        age: document.getElementById("f-age").value || 0,
-        motif: document.getElementById("f-motif").value,
-        priorite: parseInt(document.getElementById("f-priorite").value, 10),
-    };
+    const idDossier = parseInt(document.getElementById("f-id-dossier").value, 10);
+    const idPatient = parseInt(document.getElementById("f-id-patient").value, 10);
+    const priorite = parseInt(document.getElementById("f-priorite").value, 10);
+    const motif = document.getElementById("f-motif").value.trim();
 
-    try {
-        const res = await apiRequest("/api/arrivee", {
-            method: "POST",
-            body: JSON.stringify(payload),
-        });
-        showToast(res.message, true);
-        closeModal();
-        await loadState();
-    } catch (err) {
-        showToast(err.message, false);
+    if (currentState.attente.some((d) => d.id_dossier === idDossier)) {
+        showToast(`Le dossier #${idDossier} existe déjà en attente.`, false);
+        return;
     }
+
+    let patient = currentState.patients.find((p) => p.id_patient === idPatient);
+    if (!patient) {
+        patient = {
+            id_patient: idPatient,
+            prenom: document.getElementById("f-prenom").value.trim() || "Patient",
+            nom: document.getElementById("f-nom").value.trim() || `#${idPatient}`,
+            age: parseInt(document.getElementById("f-age").value, 10) || 0,
+            actif: true,
+        };
+        currentState.patients.push(patient);
+    }
+
+    currentState.attente.push({
+        rang: currentState.attente.length + 1,
+        id_dossier: idDossier,
+        id_patient: patient.id_patient,
+        prenom: patient.prenom,
+        nom: patient.nom,
+        age: patient.age,
+        motif,
+        priorite,
+    });
+
+    persistState();
+    showToast(`Dossier #${idDossier} ajouté à la file d'attente.`, true);
+    closeModal();
+    await loadState();
 });
 
 window.libererBox = libererBox;
 window.reclasser = reclasser;
 window.admitExistingPatient = admitExistingPatient;
 
-// Chatbot UrgencesOS
+// Assistant UrgencesOS (client-side)
 let chatInitialized = false;
 
 function appendChatMessage(text, sender = "bot") {
@@ -512,8 +607,8 @@ function toggleChat(open) {
         if (!chatInitialized) {
             chatInitialized = true;
             appendChatMessage(
-                "Bonjour ! Je suis l'assistant UrgencesOS.\n" +
-                "Demandez-moi le bilan, le prochain patient, un dossier (#1001) ou une action (ex : « appeler prochain patient »).",
+                "Bonjour ! Assistant UrgencesOS (démo Vercel).\n" +
+                "Commandes : « bilan », « prochain », « box », « dossier 1001 », « appeler suivant », « liberer box 1 », « reclasser 1004 en P1 ».",
                 "bot"
             );
         }
@@ -521,23 +616,95 @@ function toggleChat(open) {
     }
 }
 
+function handleChatCommand(message) {
+    const q = normText(message);
+    if (!q) return { reply: "Posez une question ou tapez « aide ».", refresh: false };
+
+    if (["bonjour", "salut", "hello", "hi", "coucou"].some((w) => q.includes(w))) {
+        return {
+            reply: "Bonjour ! Essayez : « bilan », « prochain », « box », « dossier 1001 » ou « appeler suivant ».",
+            refresh: false,
+        };
+    }
+
+    const mLiberer = q.match(/liberer(?:\s+le)?\s+box\s*(\d+)/);
+    if (mLiberer) {
+        const res = runLibererBox(parseInt(mLiberer[1], 10));
+        return { reply: res.message, refresh: res.ok };
+    }
+
+    if (q.includes("appeler") || q.includes("suivant")) {
+        const res = runAppelerProchain();
+        return { reply: res.message, refresh: res.ok };
+    }
+
+    const mReclasser = q.match(/reclasser(?:\s+dossier)?\s*#?(\d+).*?\bp?([123])\b/);
+    if (mReclasser) {
+        const res = runReclasser(parseInt(mReclasser[1], 10), parseInt(mReclasser[2], 10));
+        return { reply: res.message, refresh: res.ok };
+    }
+
+    const mDossier = q.match(/dossier\s*#?(\d+)/) || q.match(/^#?(\d{4,6})$/);
+    if (mDossier) {
+        const idD = parseInt(mDossier[1], 10);
+        const inQ = currentState.attente.find((d) => d.id_dossier === idD);
+        if (inQ) {
+            return {
+                reply: `Dossier #${idD} : En attente (#${inQ.rang}) — ${inQ.prenom} ${inQ.nom} (${prioLabel(inQ.priorite)}, ${inQ.motif})`,
+                refresh: false,
+            };
+        }
+        const inB = currentState.boxes.find((b) => b.occupe && b.dossier && b.dossier.id_dossier === idD);
+        if (inB) {
+            const d = inB.dossier;
+            return {
+                reply: `Dossier #${idD} : Box ${inB.num_box} — ${d.prenom} ${d.nom} (${prioLabel(d.priorite)}, ${d.motif})`,
+                refresh: false,
+            };
+        }
+        const inA = currentState.traites.find((d) => d.id_dossier === idD);
+        if (inA) {
+            return {
+                reply: `Dossier #${idD} : Archivé — ${inA.prenom} ${inA.nom} (${prioLabel(inA.priorite)}, ${inA.motif})`,
+                refresh: false,
+            };
+        }
+        return { reply: `Aucun dossier #${idD} trouvé.`, refresh: false };
+    }
+
+    if (q.includes("prochain") || q.includes("prioritaire")) {
+        if (!currentState.attente.length) return { reply: "Aucun patient en attente.", refresh: false };
+        const d = currentState.attente[0];
+        return {
+            reply: `Prochain : Dossier #${d.id_dossier} — ${d.prenom} ${d.nom} (${prioLabel(d.priorite)}, ${d.motif})`,
+            refresh: false,
+        };
+    }
+
+    if (q.includes("box")) {
+        const lines = currentState.boxes.map((b) =>
+            b.occupe && b.dossier
+                ? `• Box ${b.num_box} : OCCUPÉ (#${b.dossier.id_dossier} ${b.dossier.prenom} ${b.dossier.nom})`
+                : `• Box ${b.num_box} : LIBRE`
+        );
+        return { reply: "État des box :\n" + lines.join("\n"), refresh: false };
+    }
+
+    const s = currentState.stats;
+    return {
+        reply: `Bilan : ${s.attente} en attente (P1: ${s.p1}, P2: ${s.p2}, P3: ${s.p3}) · Box: ${s.en_consultation}/${currentState.boxes.length} · Traités: ${s.traites} · Patients: ${currentState.patients.length}.`,
+        refresh: false,
+    };
+}
+
 async function sendChatMessage(text) {
     const clean = (text || "").trim();
     if (!clean) return;
     appendChatMessage(clean, "user");
-    try {
-        const res = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: clean }),
-        });
-        const data = await res.json();
-        appendChatMessage(data.reply || "Aucune réponse.", "bot");
-        if (data.refresh) {
-            await loadState();
-        }
-    } catch (err) {
-        appendChatMessage("Erreur de communication avec le serveur Flask.", "bot");
+    const data = handleChatCommand(clean);
+    appendChatMessage(data.reply, "bot");
+    if (data.refresh) {
+        await loadState();
     }
 }
 
